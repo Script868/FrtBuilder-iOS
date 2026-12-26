@@ -9,7 +9,11 @@ concurrency: ios
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 340
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [iphoneos, iphonesimulator]
     if: github.ref == 'refs/heads/main'
     steps:
       - name: Source
@@ -19,8 +23,15 @@ jobs:
         run: |
           git init -q repo && cd repo
           git fetch -q --depth 1 "$URL" "$SHA" && git checkout -q FETCH_HEAD
+      - name: Libraries of earlier builds  # Open source from public places; nothing of FrtBuilder.
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        with:
+          path: port/prefix
+          key: libs-${{ matrix.sdk }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: libs-${{ matrix.sdk }}-
       - name: Build
         env:
+          FRT_ABI: ${{ matrix.sdk }}
           FRT_SEAL_KEY: ${{ secrets.FRT_SEAL_KEY }}
         run: |
           set +e
@@ -29,7 +40,7 @@ jobs:
           ( set -e
             python3 repo/sealed.py open repo/source.sealed work/source.tar.gz
             mkdir work/src && tar xzf work/source.tar.gz -C work/src
-            cd work/src && env -u FRT_SEAL_KEY bash tools/ios/build.sh "$GITHUB_WORKSPACE/out/files"
+            cd work/src && env -u FRT_SEAL_KEY bash tools/ios/build.sh "$GITHUB_WORKSPACE/out/files" "$GITHUB_WORKSPACE/port"
           ) > out/files/build.log 2>&1
           code=$?
           set -e
@@ -38,10 +49,16 @@ jobs:
           rm -rf work out
           echo "Build ended with $code"
           echo "code=$code" >> "$GITHUB_ENV"
+      - name: Libraries for the next build
+        if: always()
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        with:
+          path: port/prefix
+          key: libs-${{ matrix.sdk }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Keep the encrypted result
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
-          name: result
+          name: result-${{ matrix.sdk }}
           path: result.sealed
           retention-days: 3
           compression-level: 0
