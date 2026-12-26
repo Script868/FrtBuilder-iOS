@@ -1,0 +1,49 @@
+name: iOS
+on:
+  push:  # Only by someone who may write here. Never for a pull request, so no stranger's code gets the key.
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: ios
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 340
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Source
+        env:
+          SHA: ${{ github.sha }}
+          URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init -q repo && cd repo
+          git fetch -q --depth 1 "$URL" "$SHA" && git checkout -q FETCH_HEAD
+      - name: Build
+        env:
+          FRT_SEAL_KEY: ${{ secrets.FRT_SEAL_KEY }}
+        run: |
+          set +e
+          umask 077
+          mkdir -p work out/files
+          ( set -e
+            python3 repo/sealed.py open repo/source.sealed work/source.tar.gz
+            mkdir work/src && tar xzf work/source.tar.gz -C work/src
+            cd work/src && env -u FRT_SEAL_KEY bash tools/ios/build.sh "$GITHUB_WORKSPACE/out/files"
+          ) > out/files/build.log 2>&1
+          code=$?
+          set -e
+          tar czf out/result.tar.gz -C out/files .
+          python3 repo/sealed.py seal out/result.tar.gz result.sealed
+          rm -rf work out
+          echo "Build ended with $code"
+          echo "code=$code" >> "$GITHUB_ENV"
+      - name: Keep the encrypted result
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: result
+          path: result.sealed
+          retention-days: 3
+          compression-level: 0
+      - name: Outcome
+        run: exit "$code"
