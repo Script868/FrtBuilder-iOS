@@ -29,6 +29,12 @@ jobs:
           path: port/prefix
           key: libs-${{ matrix.sdk }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: libs-${{ matrix.sdk }}-
+      - name: Compiled parts of earlier builds  # Encrypted: they come from the changed source.
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        with:
+          path: parts.sealed
+          key: parts-${{ matrix.sdk }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: parts-${{ matrix.sdk }}-
       - name: Build
         env:
           FRT_ABI: ${{ matrix.sdk }}
@@ -39,6 +45,11 @@ jobs:
           mkdir -p work out/files
           ( set -e
             python3 repo/sealed.py open repo/source.sealed work/source.tar.gz
+            export CCACHE_DIR="$GITHUB_WORKSPACE/work/ccache"
+            if [ -f parts.sealed ]; then
+              python3 repo/sealed.py open parts.sealed work/parts.tar && tar xf work/parts.tar -C work
+              rm -f parts.sealed work/parts.tar
+            fi
             mkdir work/src && tar xzf work/source.tar.gz -C work/src
             cd work/src && env -u FRT_SEAL_KEY bash tools/ios/build.sh "$GITHUB_WORKSPACE/out/files" "$GITHUB_WORKSPACE/port"
           ) > out/files/build.log 2>&1
@@ -46,6 +57,10 @@ jobs:
           set -e
           tar czf out/result.tar.gz -C out/files .
           python3 repo/sealed.py seal out/result.tar.gz result.sealed
+          if [ -d work/ccache ]; then
+            tar cf work/parts.tar -C work ccache && rm -rf work/ccache work/src
+            python3 repo/sealed.py seal work/parts.tar parts.sealed
+          fi
           rm -rf work out
           echo "Build ended with $code"
           echo "code=$code" >> "$GITHUB_ENV"
@@ -55,6 +70,12 @@ jobs:
         with:
           path: port/prefix
           key: libs-${{ matrix.sdk }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Compiled parts for the next build
+        if: always() && hashFiles('parts.sealed') != ''
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        with:
+          path: parts.sealed
+          key: parts-${{ matrix.sdk }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Keep the encrypted result
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
