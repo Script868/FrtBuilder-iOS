@@ -60,6 +60,7 @@ jobs:
           if [ -d work/ccache ]; then
             tar cf work/parts.tar -C work ccache && rm -rf work/ccache work/src
             python3 repo/sealed.py seal work/parts.tar parts.sealed
+            echo "parts=yes" >> "$GITHUB_ENV"
           fi
           rm -rf work out
           echo "Build ended with $code"
@@ -71,7 +72,7 @@ jobs:
           path: port/prefix
           key: libs-${{ matrix.sdk }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Compiled parts for the next build
-        if: always() && hashFiles('parts.sealed') != ''
+        if: always() && env.parts == 'yes'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         with:
           path: parts.sealed
